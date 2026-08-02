@@ -216,3 +216,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project: raw MNIST download (regenerated automatically); checkpoints and
+# figures are intentionally tracked since they are graded deliverables.
+data/

@@ -1,0 +1,65 @@
+"""Reproducibility helpers and small shared utilities."""
+
+import json
+import random
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .config import HISTORY_DIR
+
+
+def set_seed(seed: int, deterministic: bool = True) -> None:
+    """Seed python, numpy and torch (all devices)."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    if deterministic:
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+
+
+def seeded_generator(seed: int, device) -> torch.Generator:
+    """A standalone RNG so sampling is reproducible without touching global state."""
+    g = torch.Generator(device=device)
+    g.manual_seed(seed)
+    return g
+
+
+def count_parameters(module: torch.nn.Module) -> int:
+    return sum(p.numel() for p in module.parameters() if p.requires_grad)
+
+
+def save_history(history: dict, name: str) -> Path:
+    """Persist a training-loss history as JSON."""
+    path = HISTORY_DIR / f"{name}.json"
+    path.write_text(json.dumps(history, indent=2))
+    return path
+
+
+def load_history(name: str) -> dict:
+    path = HISTORY_DIR / f"{name}.json"
+    if not path.exists():
+        raise FileNotFoundError(f"no history at {path}; run the corresponding training first")
+    return json.loads(path.read_text())
+
+
+class EMA:
+    """Exponential moving average of model parameters, used for sampling."""
+
+    def __init__(self, model: torch.nn.Module, decay: float):
+        self.decay = decay
+        self.shadow = {k: v.detach().clone() for k, v in model.state_dict().items()}
+
+    @torch.no_grad()
+    def update(self, model: torch.nn.Module) -> None:
+        for k, v in model.state_dict().items():
+            if v.dtype.is_floating_point:
+                self.shadow[k].mul_(self.decay).add_(v.detach(), alpha=1.0 - self.decay)
+            else:
+                self.shadow[k].copy_(v)
+
+    def state_dict(self) -> dict:
+        return self.shadow
