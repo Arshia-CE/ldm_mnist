@@ -114,6 +114,9 @@ class Config:
 
     seed: int = SEED
     device: torch.device = DEVICE
+    # 0 is required on Windows notebooks; raise to 2-4 on Linux (e.g. Kaggle),
+    # where dataloading is otherwise the bottleneck for these small models.
+    num_workers: int = 0
 
     @property
     def latent_shape(self) -> tuple:
