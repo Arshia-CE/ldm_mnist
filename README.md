@@ -66,6 +66,37 @@ Both scripts accept `--epochs N` and `--quiet` (disables per-batch progress bars
 
 Defaults: VAE 20 epochs, diffusion 60 epochs, batch size 128, Adam at 1e-3.
 
+### Running on Kaggle / Colab
+
+```python
+from ldm.config import CFG
+CFG.num_workers = 2        # the setting that actually matters
+```
+
+These models are small enough that **dataloading, not compute, is the bottleneck** —
+raising `num_workers` on Linux is worth far more than any GPU-side change.
+
+Multi-GPU is supported but **off by default**:
+
+```python
+CFG.multi_gpu = True             # split each batch over all visible GPUs
+CFG.vae.batch_size = 256         # scale up so each GPU gets a useful slice
+CFG.diffusion.batch_size = 256
+```
+
+This uses `nn.DataParallel` rather than DDP, because Kaggle and Colab notebooks run in a
+single process. It is safe here specifically because the models contain no BatchNorm —
+GroupNorm and LayerNorm compute per-replica statistics that need no synchronisation.
+
+Be aware that on a 405k-parameter U-Net operating on `4x4` latents, the per-step compute
+is small enough that scatter/gather overhead can exceed the speedup. **Time one epoch
+each way before committing to it.** Checkpoints are always written unwrapped, so a run
+started on two GPUs is loadable on one and vice versa.
+
+The frozen VAE encoder used during diffusion training stays on the primary device: it is
+called through `encode()` rather than `forward()`, which `DataParallel` does not
+intercept.
+
 ## Sampling
 
 ```python

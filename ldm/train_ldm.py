@@ -13,7 +13,7 @@ from .diffusion import GaussianDiffusion
 from .latent_utils import encode_batch, load_latent_stats, scale_latents
 from .train_vae import load_vae
 from .unet import TinyUNet
-from .utils import EMA, save_history, set_seed
+from .utils import EMA, save_history, set_seed, unwrap, wrap_parallel
 from .vae import VAE
 
 
@@ -49,10 +49,11 @@ def train_ldm(cfg: Config = CFG, epochs: int = None, progress: bool = True) -> d
         batch_size=cfg.diffusion.batch_size, num_workers=cfg.num_workers, seed=cfg.seed
     )
 
-    model = TinyUNet(cfg.unet, cfg.cond).to(device)
+    model = wrap_parallel(TinyUNet(cfg.unet, cfg.cond).to(device), cfg)
     diffusion = GaussianDiffusion(cfg.diffusion).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.diffusion.lr)
-    ema = EMA(model, cfg.diffusion.ema_decay)
+    # EMA tracks the unwrapped module, so its keys never carry a "module." prefix.
+    ema = EMA(unwrap(model), cfg.diffusion.ema_decay)
 
     history = {"train_loss": [], "val_loss": [], "latent_std": std}
     best = float("inf")
@@ -73,7 +74,7 @@ def train_ldm(cfg: Config = CFG, epochs: int = None, progress: bool = True) -> d
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.diffusion.grad_clip)
             optimizer.step()
-            ema.update(model)
+            ema.update(unwrap(model))
 
             running += loss.item() * x.size(0)
             n += x.size(0)
@@ -90,7 +91,7 @@ def train_ldm(cfg: Config = CFG, epochs: int = None, progress: bool = True) -> d
         # Saved every epoch so the file is always the latest state; EMA weights are
         # what sampling uses.
         torch.save(
-            {"model": model.state_dict(), "ema": ema.state_dict(),
+            {"model": unwrap(model).state_dict(), "ema": ema.state_dict(),
              "unet_config": asdict(cfg.unet), "cond_config": asdict(cfg.cond),
              "diffusion_config": asdict(cfg.diffusion),
              "latent_std": std, "epoch": epoch, "val_loss": val_loss},

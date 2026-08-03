@@ -32,6 +32,26 @@ def count_parameters(module: torch.nn.Module) -> int:
     return sum(p.numel() for p in module.parameters() if p.requires_grad)
 
 
+def unwrap(model: torch.nn.Module) -> torch.nn.Module:
+    """The underlying module, whether or not it is wrapped for multi-GPU."""
+    return model.module if isinstance(model, torch.nn.DataParallel) else model
+
+
+def wrap_parallel(model: torch.nn.Module, cfg) -> torch.nn.Module:
+    """Optionally split each batch over all visible GPUs.
+
+    DataParallel rather than DDP because Kaggle/Colab notebooks run in a single
+    process. Safe here only because the models contain no BatchNorm - GroupNorm
+    and LayerNorm compute per-replica statistics that need no synchronisation.
+    """
+    n = torch.cuda.device_count()
+    if not (cfg.multi_gpu and cfg.device.type == "cuda" and n > 1):
+        return model
+    names = ", ".join(torch.cuda.get_device_name(i) for i in range(n))
+    print(f"DataParallel across {n} GPUs ({names})")
+    return torch.nn.DataParallel(model)
+
+
 def save_history(history: dict, name: str) -> Path:
     """Persist a training-loss history as JSON."""
     path = HISTORY_DIR / f"{name}.json"

@@ -117,6 +117,10 @@ class Config:
     # 0 is required on Windows notebooks; raise to 2-4 on Linux (e.g. Kaggle),
     # where dataloading is otherwise the bottleneck for these small models.
     num_workers: int = 0
+    # Split each batch over all visible GPUs. Off by default: these models are
+    # small enough that the scatter/gather overhead usually outweighs the gain.
+    # If enabled, raise the batch sizes so each GPU still gets a useful slice.
+    multi_gpu: bool = False
 
     @property
     def latent_shape(self) -> tuple:

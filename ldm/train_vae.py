@@ -9,7 +9,7 @@ from tqdm.auto import tqdm
 
 from .config import CFG, VAE_CKPT, Config
 from .data import get_dataloaders
-from .utils import save_history, set_seed
+from .utils import save_history, set_seed, unwrap, wrap_parallel
 from .vae import VAE, kl_weight, vae_loss
 
 
@@ -40,7 +40,7 @@ def train_vae(cfg: Config = CFG, epochs: int = None, progress: bool = True) -> d
     train_loader, val_loader = get_dataloaders(
         batch_size=cfg.vae.batch_size, num_workers=cfg.num_workers, seed=cfg.seed
     )
-    model = VAE(cfg.vae).to(device)
+    model = wrap_parallel(VAE(cfg.vae).to(device), cfg)
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.vae.lr)
 
     history = {"train_loss": [], "train_recon": [], "train_kl": [],
@@ -91,8 +91,10 @@ def train_vae(cfg: Config = CFG, epochs: int = None, progress: bool = True) -> d
         # Select on reconstruction quality: that is what the diffusion stage depends on.
         if val_stats["recon"] < best_val:
             best_val = val_stats["recon"]
+            # Always store unwrapped weights so a checkpoint is portable between
+            # single- and multi-GPU runs.
             torch.save(
-                {"model": model.state_dict(), "config": asdict(cfg.vae),
+                {"model": unwrap(model).state_dict(), "config": asdict(cfg.vae),
                  "epoch": epoch, "val_recon": best_val},
                 VAE_CKPT,
             )
