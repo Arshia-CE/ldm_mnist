@@ -216,6 +216,63 @@ def plot_denoising_trajectory(
 
 
 # --------------------------------------------------------------------------- #
+# 4b. Noise schedule and the forward process (context for phases 2 and 4)
+# --------------------------------------------------------------------------- #
+def plot_noise_schedule(diffusion, save: bool = True) -> plt.Figure:
+    """The linear beta schedule and the resulting signal/noise coefficients."""
+    use_style()
+    t = np.arange(diffusion.timesteps)
+    betas = diffusion.betas.cpu().numpy()
+    abar = diffusion.alphas_cumprod.cpu().numpy()
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.5, 3.4))
+    ax1.plot(t, betas, color=SERIES["train"])
+    ax1.set_title(r"variance schedule $\beta_t$ (linear)", fontsize=11, color=INK, pad=8)
+    ax1.set_xlabel("t", fontsize=10)
+
+    ax2.plot(t, abar, color=SERIES["train"], label=r"$\bar{\alpha}_t$ (signal)")
+    ax2.plot(t, np.sqrt(1 - abar), color=SERIES["val"], label=r"$\sqrt{1-\bar{\alpha}_t}$ (noise)")
+    ax2.annotate(rf"$\bar{{\alpha}}_T$ = {abar[-1]:.3f}", (t[-1], abar[-1]),
+                 textcoords="offset points", xytext=(-8, 10), fontsize=9, color=INK, ha="right")
+    ax2.set_title("cumulative signal vs noise", fontsize=11, color=INK, pad=8)
+    ax2.set_xlabel("t", fontsize=10)
+    ax2.legend(fontsize=9, loc="center right")
+
+    fig.tight_layout()
+    return _save(fig, "noise_schedule", save)
+
+
+@torch.no_grad()
+def plot_forward_process(
+    vae, diffusion, std: float, n: int = 4, steps: int = 8, save: bool = True
+) -> plt.Figure:
+    """Decode q(z_t | z_0) at increasing t: real digits dissolving in latent space."""
+    use_style()
+    x, labels = fixed_val_batch(n)
+    x = x.to(CFG.device)
+    mu, _ = vae.encode(x)
+    z0 = mu / std
+
+    ts = np.linspace(0, diffusion.timesteps - 1, steps).round().astype(int)
+    fig, axes = plt.subplots(n, steps, figsize=(0.95 * steps, 1.0 * n))
+    for c, ti in enumerate(ts):
+        t = torch.full((n,), int(ti), device=CFG.device, dtype=torch.long)
+        imgs = _decode(vae, diffusion.q_sample(z0, t), std)
+        for r in range(n):
+            axes[r, c].imshow(_img(imgs[r]), cmap="gray", vmin=0, vmax=1)
+            _blank(axes[r, c])
+        axes[0, c].set_title(f"t={ti}", fontsize=9, color=INK_MUTED, pad=4)
+    for r in range(n):
+        axes[r, 0].set_ylabel(str(int(labels[r])), fontsize=11, color=INK,
+                              rotation=0, labelpad=12, va="center")
+
+    fig.suptitle("Forward process: latents noised with $q(z_t \\mid z_0)$, then decoded",
+                 fontsize=12, color=INK, y=1.03)
+    fig.tight_layout()
+    return _save(fig, "forward_process", save)
+
+
+# --------------------------------------------------------------------------- #
 # 5. Training curves
 # --------------------------------------------------------------------------- #
 def plot_loss_curves(save: bool = True) -> plt.Figure:
