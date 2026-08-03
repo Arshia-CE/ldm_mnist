@@ -1,6 +1,6 @@
 """Every figure required by the report, saved to outputs/figures."""
 
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, Sequence
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
