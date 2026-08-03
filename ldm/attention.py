@@ -6,10 +6,10 @@ import torch
 import torch.nn as nn
 
 
-def _zero_init(module: nn.Linear) -> nn.Linear:
-    """Zero the output projection so the block starts as an identity residual."""
+def zero_module(module: nn.Module) -> nn.Module:
+    """Zero a layer's parameters so its residual branch starts as an exact identity."""
     nn.init.zeros_(module.weight)
-    if module.bias is not None:
+    if getattr(module, "bias", None) is not None:
         nn.init.zeros_(module.bias)
     return module
 
@@ -23,7 +23,7 @@ class CrossAttention(nn.Module):
         self.to_q = nn.Linear(query_dim, inner_dim, bias=False)
         self.to_k = nn.Linear(context_dim, inner_dim, bias=False)
         self.to_v = nn.Linear(context_dim, inner_dim, bias=False)
-        self.to_out = _zero_init(nn.Linear(inner_dim, query_dim))
+        self.to_out = zero_module(nn.Linear(inner_dim, query_dim))
 
     def forward(
         self, x: torch.Tensor, context: torch.Tensor, return_attn: bool = False
@@ -50,7 +50,7 @@ class SpatialCrossAttention(nn.Module):
         self.ff = nn.Sequential(
             nn.Linear(channels, 4 * channels),
             nn.GELU(),
-            _zero_init(nn.Linear(4 * channels, channels)),
+            zero_module(nn.Linear(4 * channels, channels)),
         )
 
     def forward(
