@@ -28,8 +28,13 @@ def seeded_generator(seed: int, device) -> torch.Generator:
     return g
 
 
-def count_parameters(module: torch.nn.Module) -> int:
-    return sum(p.numel() for p in module.parameters() if p.requires_grad)
+def count_parameters(module: torch.nn.Module, trainable_only: bool = False) -> int:
+    """Parameter count. Counts every parameter by default, so a frozen model
+    still reports its true size rather than zero."""
+    params = module.parameters()
+    if trainable_only:
+        params = (p for p in params if p.requires_grad)
+    return sum(p.numel() for p in params)
 
 
 def unwrap(model: torch.nn.Module) -> torch.nn.Module:

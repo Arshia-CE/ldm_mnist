@@ -66,36 +66,32 @@ Both scripts accept `--epochs N` and `--quiet` (disables per-batch progress bars
 
 Defaults: VAE 20 epochs, diffusion 60 epochs, batch size 128, Adam at 1e-3.
 
-### Running on Kaggle / Colab
+### Multi-GPU training
+
+Training can be split across all visible GPUs. It is **off by default**:
 
 ```python
 from ldm.config import CFG
-CFG.num_workers = 2        # the setting that actually matters
-```
 
-These models are small enough that **dataloading, not compute, is the bottleneck** —
-raising `num_workers` on Linux is worth far more than any GPU-side change.
-
-Multi-GPU is supported but **off by default**:
-
-```python
 CFG.multi_gpu = True             # split each batch over all visible GPUs
-CFG.vae.batch_size = 256         # scale up so each GPU gets a useful slice
+CFG.vae.batch_size = 256         # scale up so each GPU still gets a useful slice
 CFG.diffusion.batch_size = 256
 ```
 
-This uses `nn.DataParallel` rather than DDP, because Kaggle and Colab notebooks run in a
-single process. It is safe here specifically because the models contain no BatchNorm —
-GroupNorm and LayerNorm compute per-replica statistics that need no synchronisation.
+This uses `nn.DataParallel`, which keeps everything in a single process and therefore
+works unchanged inside a notebook. It is safe here specifically because the models
+contain no BatchNorm — GroupNorm and LayerNorm compute per-replica statistics that need
+no synchronisation.
 
-Be aware that on a 405k-parameter U-Net operating on `4x4` latents, the per-step compute
-is small enough that scatter/gather overhead can exceed the speedup. **Time one epoch
-each way before committing to it.** Checkpoints are always written unwrapped, so a run
-started on two GPUs is loadable on one and vice versa.
+Checkpoints are always written unwrapped, so a run started on several GPUs is loadable on
+one and vice versa. The frozen VAE encoder used during diffusion training stays on the
+primary device: it is called through `encode()` rather than `forward()`, which
+`DataParallel` does not intercept.
 
-The frozen VAE encoder used during diffusion training stays on the primary device: it is
-called through `encode()` rather than `forward()`, which `DataParallel` does not
-intercept.
+Worth measuring before relying on it: with a 405k-parameter U-Net operating on `4x4`
+latents, per-step compute is small enough that scatter/gather overhead can exceed the
+speedup. Dataloading is usually the real bottleneck, so `CFG.num_workers = 2` (or more,
+on platforms that support worker processes) is often the larger win.
 
 ## Sampling
 
@@ -127,9 +123,23 @@ render_all(model, diffusion, vae, std)     # writes outputs/figures/*.png
 ## Notebook
 
 `LDM_MNIST.ipynb` walks through all five phases, importing from `ldm/` rather than
-redefining anything. Set `RETRAIN_VAE` / `RETRAIN_LDM` in the setup cell to `True` to
-train from scratch; the default `False` loads the committed checkpoints. Then
-*Restart & Run All*.
+redefining anything. **The whole project can be trained and run from the notebook alone**
+— the command-line entry points above are an equivalent convenience, not a prerequisite.
+
+In the setup cell:
+
+```python
+RETRAIN_VAE = True      # phase 1, then sigma is recomputed automatically
+RETRAIN_LDM = True      # phase 4
+VAE_EPOCHS  = None      # None uses the config default (20)
+LDM_EPOCHS  = None      # None uses the config default (60)
+```
+
+Then *Restart & Run All*. With both flags `True` the notebook trains the VAE, recomputes
+sigma from the newly trained encoder, trains the diffusion U-Net, writes all three
+checkpoints, and renders every figure — in that order, in one pass. Leaving them `False`
+(the default) loads the committed checkpoints instead, so the notebook runs end to end in
+a couple of minutes.
 
 ## Reproducibility
 
@@ -188,4 +198,3 @@ imperceptible high-frequency detail.
 | Denoising trajectory | `outputs/figures/denoising_trajectory.png` |
 | Training log | `outputs/figures/loss_curves.png`, `outputs/history/*.json` |
 | Attention map (bonus) | `outputs/figures/attention_map.png` |
-| Conceptual questions | written report (`Theory/`) |
