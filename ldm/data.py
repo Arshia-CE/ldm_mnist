@@ -35,13 +35,18 @@ def get_dataloaders(
     train_ds, val_ds = get_datasets(download=download)
     generator = torch.Generator().manual_seed(seed)
 
+    worker_opts = {"persistent_workers": True} if num_workers > 0 else {}
+    pin_memory = CFG.device.type == "cuda"
+
     train_loader = DataLoader(
         train_ds, batch_size=batch_size, shuffle=True, drop_last=True,
-        num_workers=num_workers, generator=generator, pin_memory=CFG.device.type == "cuda",
+        num_workers=num_workers, generator=generator, pin_memory=pin_memory,
+        **worker_opts,
     )
     val_loader = DataLoader(
         val_ds, batch_size=batch_size, shuffle=False,
-        num_workers=num_workers, pin_memory=CFG.device.type == "cuda",
+        num_workers=num_workers, pin_memory=pin_memory,
+        **worker_opts,
     )
     return train_loader, val_loader
 
